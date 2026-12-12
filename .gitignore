@@ -1,0 +1,14 @@
+__pycache__/
+.venv/
+.DS_Store
+
+# FPGA build and simulation outputs
+fpga/*.json
+fpga/*.asc
+fpga/*.bin
+fpga/sim.out
+fpga/*.vcd
+
+# Dataset: downloaded by setup.sh, not ours to commit
+data/*
+!data/*.md
