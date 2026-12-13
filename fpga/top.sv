@@ -1,6 +1,8 @@
 `include "rom.sv"
 `include "ws2812b.sv"
 `include "controller.sv"
+`include "classifier.sv"
+
 
 // led_matrix top level module
 
@@ -11,30 +13,75 @@ module top(
     output logic    _48b,
     output logic    _45a
 );
-
-    logic [$clog2(20)-1:0] image_idx = 0; // The drawn image, 0-19 
-
     logic [5:0] pixel; // which pixel we are drawing, 0-63
-
-    logic [3:0] brightness; // The brightness level, 0-15
+    logic [3:0] image_brightness; // The brightness level of this pixel on the input image
+    logic glyph_brightness; // The brightness level of this pixel on the glyph
 
     logic [23:0] shift_reg = 24'd0;
-    logic [7:0] led_brightness;
+    logic [7:0] led_brightness; // the brightness of the led
+
     logic load_sreg;
     logic transmit_pixel;
     logic shift;
     logic ws2812b_out;
 
 
+    logic [$clog2(20)-1:0] image_idx = 0; // The drawn image, 0-19 
+
+    logic [$clog2(10)-1:0] classifier_output; 
+    logic [$clog2(10)-1:0] guessed_digit;
+
+    typedef enum logic {
+        SHOW_INPUT,
+        SHOW_OUTPUT
+    } display_mode_t;
+
+
+    display_mode_t display_mode = SHOW_INPUT; // show input or show output
+
+
+    logic classifier_start = 1; // Drive high when the classifier should start
+    logic classifier_done; // flag goes high for one cycle when classifier is done
+
+
+    classifier classer (
+        .clk                    (clk),
+        .image_idx              (image_idx),
+        .classification_result  (classifier_output),
+        .start                  (classifier_start),
+        .done                   (classifier_done)
+    );
+
+    always_ff @(posedge clk) begin
+        if (classifier_done) begin
+            guessed_digit <= classifier_output;
+        end
+    end
+
+
     rom #(
         .INIT_FILE      ("mem/images.hex"),
         .DEPTH          (1280),
         .DATA_WIDTH     (4)
-    ) u1 (
+    ) image_reader (
         .clk            (clk),
         .read_address   ((11'(image_idx) * 11'd64) + 11'(pixel)),
-        .read_data      (brightness)
+        .read_data      (image_brightness)
     );
+
+
+    rom #(
+        .INIT_FILE      ("mem/glyphs.hex"),
+        .DEPTH          (640),
+        .DATA_WIDTH     (1)
+    ) glyph_reader (
+        .clk            (clk),
+        .read_address   ((10'(guessed_digit) * 10'd64) + 10'(pixel)),
+        .read_data      (glyph_brightness)
+    );
+    
+    
+
 
     // Instance the WS2812B output driver
     ws2812b u4 (
@@ -63,6 +110,8 @@ module top(
     logic sw_last = 1; // SW at the previous check (1 = not pressed)
 
     always_ff @(posedge clk) begin
+        classifier_start <= 0; // Reset the classifier start signal each cycle
+
         if (button_timer == BUTTON_CHECK_CYCLES - 1) begin
             button_timer <= 0;
             sw_last <= SW;
@@ -71,7 +120,26 @@ module top(
                 // Logic to do when the button is pressed
 
                 // Increment the image index, wrapping around after 19
-                image_idx <= (image_idx == 19) ? 5'd0 : image_idx + 1;
+
+                case (display_mode)
+
+                    SHOW_INPUT: begin
+                        display_mode <= SHOW_OUTPUT;
+                        // Show output setup
+                    end
+
+                    SHOW_OUTPUT: begin
+                        // Show input setup
+                        display_mode <= SHOW_INPUT;
+
+                        // Drive classifier high (for now its always high)
+                        classifier_start <= 1;            
+
+                        image_idx <= (image_idx == 19) ? 5'd0 : image_idx + 1;
+                    end
+
+                endcase
+
             end
         end
         else begin
@@ -82,15 +150,32 @@ module top(
     // LED brightness adjustment
     always_comb begin
 
-        // Cubed to make lower values dimmer, which makes the hand-drawn images look better
-        led_brightness = brightness * brightness;
+        case (display_mode)
+            SHOW_INPUT: begin
+                // Squared to make lower values dimmer, which makes the hand-drawn images look better
+                led_brightness = image_brightness * image_brightness;
+            end
+
+            SHOW_OUTPUT: begin
+                // Either half brightness or zero
+                if (glyph_brightness) begin
+                    led_brightness = 8'd128;
+                end else begin
+                    led_brightness = 8'd0;
+                end
+            end
+            
+            
+        endcase
+    
     end
 
 
     always_ff @(posedge clk) begin
         if (load_sreg) begin
                 // WS2812B order is green, red, blue, show green only
-                shift_reg <= { led_brightness, 8'd0, 8'd0}; 
+                // make it less bright for now
+                shift_reg <= { 2'd0, led_brightness[7:2], 8'd0, 8'd0}; 
         end
         else if (shift) begin
             shift_reg <= { shift_reg[22:0], 1'b0 };

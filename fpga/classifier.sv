@@ -152,7 +152,6 @@ module classifier(
                 current_digit <= 0;
                 weight_data_loaded <= 0;
                 bias_data_loaded <= 0;
-                best_score <= 0;
                 pixel <= 0;
                 classify_state <= WEIGHT;
                 classify_state <= WEIGHT;
