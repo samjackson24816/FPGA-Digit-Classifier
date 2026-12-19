@@ -15,7 +15,9 @@ module top(
     output logic    _48b,
     output logic    _45a
 );
-    logic [5:0] pixel; // which pixel we are drawing, 0-63
+    logic [5:0] classifier_pixel; // pixel that the classifier is processing
+    logic [5:0] output_pixel; // pixel that is drawing
+
     logic [3:0] image_brightness; // The brightness level of this pixel on the input image
     logic glyph_brightness; // The brightness level of this pixel on the glyph
 
@@ -26,6 +28,30 @@ module top(
     logic transmit_pixel;
     logic shift;
     logic ws2812b_out;
+
+
+    // Input from computer variables
+    logic [5:0] live_pixel_idx = 0;
+    logic [3:0] live_image [0:63];
+    logic [3:0] image [0:63];
+
+    logic [7:0] live_byte;
+    logic byte_valid;
+
+
+    // Checking if the image is blank:
+
+    logic image_blank; // flag indicating if the image is blank
+
+    always_comb begin
+        image_blank = 1;
+        for (int i = 0; i < 64; i++) begin
+            if (image[i] != 4'd0) begin
+                image_blank = 0;
+            end
+        end
+    end
+
 
 
     logic [$clog2(20)-1:0] image_idx = 0; // The drawn image, 0-19 
@@ -48,7 +74,8 @@ module top(
 
     classifier classer (
         .clk                    (clk),
-        .image_idx              (image_idx),
+        .pixel_idx               (classifier_pixel),
+        .brightness              (image[classifier_pixel]),
         .classification_result  (classifier_output),
         .start                  (classifier_start),
         .done                   (classifier_done)
@@ -70,14 +97,6 @@ module top(
     */
 
 
-    logic [5:0] live_pixel_idx = 0;
-    logic [3:0] live_image [0:63];
-    logic [3:0] image [0:63];
-
-
-    logic [7:0] live_byte;
-
-    logic byte_valid;
 
     typedef enum logic {
         READING,
@@ -95,6 +114,8 @@ module top(
     );
 
     always_ff @(posedge clk) begin
+
+        classifier_start <= 0; // Reset the classifier start signal each cycle
 
         // load the image whenever we are idling
         if (image_reader_state == IDLE) begin
@@ -119,6 +140,9 @@ module top(
                         // got to the end of the image, load it
                         image_reader_state <= IDLE;
                         live_pixel_idx <= 0;
+
+                        // start classification
+                        classifier_start <= 1;
                     end else begin
                         live_pixel_idx <= live_pixel_idx + 1;
                     end
@@ -129,7 +153,7 @@ module top(
         end
     end
 
-    assign image_brightness = image[pixel];
+    assign image_brightness = image[output_pixel];
 
 
 
@@ -152,7 +176,7 @@ module top(
         .DATA_WIDTH     (1)
     ) glyph_reader (
         .clk            (clk),
-        .read_address   ((10'(guessed_digit) * 10'd64) + 10'(pixel)),
+        .read_address   ((10'(guessed_digit) * 10'd64) + 10'(output_pixel)),
         .read_data      (glyph_brightness)
     );
     
@@ -173,31 +197,23 @@ module top(
         .clk            (clk),
         .load_sreg      (load_sreg),
         .transmit_pixel (transmit_pixel),
-        .pixel          (pixel)
+        .pixel          (output_pixel)
     );
 
 
-    /*
     // Button press logic
 
     localparam [16:0] BUTTON_CHECK_CYCLES = 17'd120000; // 10 ms at 12 MHz, slower than button bouncing
-
     logic [16:0] button_timer = 0;
-
     logic sw_last = 1; // SW at the previous check (1 = not pressed)
 
     always_ff @(posedge clk) begin
-        classifier_start <= 0; // Reset the classifier start signal each cycle
 
         if (button_timer == BUTTON_CHECK_CYCLES - 1) begin
             button_timer <= 0;
             sw_last <= SW;
             if (sw_last && !SW) begin // was up, now down: a new press
-
                 // Logic to do when the button is pressed
-
-                // Increment the image index, wrapping around after 19
-
                 case (display_mode)
 
                     SHOW_INPUT: begin
@@ -208,11 +224,6 @@ module top(
                     SHOW_OUTPUT: begin
                         // Show input setup
                         display_mode <= SHOW_INPUT;
-
-                        // Drive classifier high (for now its always high)
-                        classifier_start <= 1;            
-
-                        image_idx <= (image_idx == 19) ? 5'd0 : image_idx + 1;
                     end
 
                 endcase
@@ -223,7 +234,6 @@ module top(
             button_timer <= button_timer + 1;
         end
     end
-    */
 
     // LED brightness adjustment
     always_comb begin
@@ -236,7 +246,7 @@ module top(
 
             SHOW_OUTPUT: begin
                 // Either half brightness or zero
-                if (glyph_brightness) begin
+                if (glyph_brightness && !image_blank) begin
                     led_brightness = 8'd128;
                 end else begin
                     led_brightness = 8'd0;

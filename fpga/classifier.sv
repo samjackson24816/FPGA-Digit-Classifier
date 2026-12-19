@@ -49,10 +49,11 @@
 
 module classifier(
     input logic clk,
-    input logic [4:0] image_idx,
+    input logic [3:0] brightness,
     input logic start,
     output logic [3:0] classification_result,
-    output logic done
+    output logic done,
+    output logic [5:0] pixel_idx
 );
 
     // State encoding
@@ -64,7 +65,6 @@ module classifier(
     } state_t;
 
     state_t current_state = IDLE;
-
 
     
     typedef enum logic [1:0] {
@@ -82,8 +82,7 @@ module classifier(
     logic weight_data_loaded;
 
     logic signed [7:0] weight;
-    logic [3:0] brightness;
-    logic [7:0] pixel;
+    logic [5:0] pixel;
 
     logic bias_data_loaded;
 
@@ -98,6 +97,9 @@ module classifier(
         done = (current_state == DONE);
     end
 
+    // Drive pixel index
+    assign pixel_idx = pixel;
+
     // Memory reading
 
     // Weights
@@ -111,6 +113,7 @@ module classifier(
         .read_data      (weight) // implicit signed conversion, it will still work
     );
 
+    /*
     // Pixels
     rom #(
         .INIT_FILE      ("mem/images.hex"),
@@ -121,6 +124,7 @@ module classifier(
         .read_address   (11'(image_idx) * 11'd64 + 11'(pixel)),
         .read_data      (brightness) 
     );
+    */
 
 
     // Biases
