@@ -20,7 +20,7 @@ BRUSH_RADIUS = 2.5        # in canvas pixels
 
 BAUD_RATE = 115200
 MARKER = 0xFF             
-PORT = "/dev/cu.usbserial-0001"   # adapter specific, test
+PORT = "/dev/cu.usbserial-0001"   # our CP2102
 
 
 # PREPROCESSING

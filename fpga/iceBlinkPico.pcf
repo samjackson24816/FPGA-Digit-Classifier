@@ -11,5 +11,5 @@ set_io -nowarn clk      20
 set_io -nowarn _48b     36
 set_io -nowarn _45a     37
 
-# UART reciever input
+# UART receiver input
 set_io -nowarn RX       11

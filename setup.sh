@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
-# Download the dataset into data/.
+# Set up the project: create the Python venv, install packages, download the dataset into data/.
 set -euo pipefail
 
+cd "$(dirname "$0")"
+
+# Python virtual environment in .venv/ (skipped if it already exists)
+if [ ! -d .venv ]; then
+    python3 -m venv .venv
+fi
+.venv/bin/pip install --quiet -r requirements.txt
+
+# Dataset
 URL="https://archive.ics.uci.edu/ml/machine-learning-databases/optdigits"
-cd "$(dirname "$0")/data"
+cd data
 
 for file in optdigits.tra optdigits.tes optdigits.names; do
     if [ ! -f "$file" ]; then

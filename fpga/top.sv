@@ -5,12 +5,11 @@
 `include "classifier.sv"
 
 
-// led_matrix top level module
+// Top level: receives images over UART, classifies them, and shows the image or the guess on the LED matrix
 
 module top(
     input logic     clk,
     input logic     SW,
-    input logic     BOOT,
     input logic     RX,
     output logic    _48b,
     output logic    _45a
@@ -54,8 +53,6 @@ module top(
 
 
 
-    logic [$clog2(20)-1:0] image_idx = 0; // The drawn image, 0-19 
-
     logic [$clog2(10)-1:0] classifier_output; 
     logic [$clog2(10)-1:0] guessed_digit;
 
@@ -68,7 +65,7 @@ module top(
     display_mode_t display_mode = SHOW_INPUT; // show input or show output
 
 
-    logic classifier_start = 1; // Drive high when the classifier should start
+    logic classifier_start = 0; // Drive high when the classifier should start
     logic classifier_done; // flag goes high for one cycle when classifier is done
 
 
@@ -106,7 +103,7 @@ module top(
     image_reader_state_t image_reader_state = IDLE;
 
 
-    uart_rx reciever (
+    uart_rx receiver (
         .clk            (clk),
         .rx             (RX),
         .data           (live_byte),
@@ -127,7 +124,7 @@ module top(
             case (image_reader_state) 
 
                 IDLE: begin
-                    // Waiting for high bit
+                    // Waiting for the 0xFF marker that starts a new image
                     if (live_byte == 8'hFF) begin
                         image_reader_state <= READING;
                     end
@@ -135,16 +132,14 @@ module top(
                 
                 READING: begin
                     live_image[live_pixel_idx] <= live_byte[3:0];
+                    live_pixel_idx <= live_pixel_idx + 1; // 6 bits, so it wraps from 63 back to 0
 
                     if (live_pixel_idx == 6'd63) begin
-                        // got to the end of the image, load it
+                        // got to the end of the image (it gets copied to image once we are IDLE)
                         image_reader_state <= IDLE;
-                        live_pixel_idx <= 0;
 
                         // start classification
                         classifier_start <= 1;
-                    end else begin
-                        live_pixel_idx <= live_pixel_idx + 1;
                     end
                 end
                 
@@ -199,22 +194,9 @@ module top(
         if (button_timer == BUTTON_CHECK_CYCLES - 1) begin
             button_timer <= 0;
             sw_last <= SW;
-            if (sw_last && !SW) begin // was up, now down: a new press
-                // Logic to do when the button is pressed
-                case (display_mode)
-
-                    SHOW_INPUT: begin
-                        display_mode <= SHOW_OUTPUT;
-                        // Show output setup
-                    end
-
-                    SHOW_OUTPUT: begin
-                        // Show input setup
-                        display_mode <= SHOW_INPUT;
-                    end
-
-                endcase
-
+            if (sw_last && !SW) begin // was up, now down: a new press, so switch views
+                if (display_mode == SHOW_INPUT) display_mode <= SHOW_OUTPUT;
+                else display_mode <= SHOW_INPUT;
             end
         end
         else begin
@@ -249,7 +231,7 @@ module top(
     always_ff @(posedge clk) begin
         if (load_sreg) begin
                 // WS2812B order is green, red, blue, show green only
-                // make it less bright for now
+                // [7:2] divides by 4 (max 56 of 255), because full brightness is too bright
                 shift_reg <= { 2'd0, led_brightness[7:2], 8'd0, 8'd0}; 
         end
         else if (shift) begin

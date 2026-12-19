@@ -82,23 +82,18 @@ module classifier(
     logic weight_data_loaded;
 
     logic signed [7:0] weight;
-    logic [5:0] pixel;
 
     logic bias_data_loaded;
 
     logic signed [15:0] bias;
 
 
-    logic [$clog2(10)-1:0] score_idx;
 
 
     // Output logic
     always_comb begin
         done = (current_state == DONE);
     end
-
-    // Drive pixel index
-    assign pixel_idx = pixel;
 
     // Memory reading
 
@@ -109,7 +104,7 @@ module classifier(
         .DATA_WIDTH     (8)
     ) weight_rom (
         .clk            (clk),
-        .read_address   (10'(current_digit) * 10'd64 + 10'(pixel)),
+        .read_address   (10'(current_digit) * 10'd64 + 10'(pixel_idx)),
         .read_data      (weight) // implicit signed conversion, it will still work
     );
 
@@ -133,8 +128,6 @@ module classifier(
             IDLE: begin
                 if (start) begin
                     current_state <= START;
-                end else begin
-                    current_state <= IDLE;
                 end
             end
 
@@ -143,11 +136,9 @@ module classifier(
                 current_digit <= 0;
                 weight_data_loaded <= 0;
                 bias_data_loaded <= 0;
-                pixel <= 0;
-                classify_state <= WEIGHT;
+                pixel_idx <= 0;
                 classify_state <= WEIGHT;
                 classification_result <= 0;
-                score_idx <= 0;
 
                 for (int i = 0; i < 10; i++) begin
                     scores[i] <= 0;
@@ -159,16 +150,13 @@ module classifier(
             CLASSIFY: begin
                 case (classify_state)
                     WEIGHT: begin
-                        classify_state <= WEIGHT;
-
                         if (weight_data_loaded) begin
                             // ok because the smaller one will be extended and math will work
                             scores[current_digit] <= scores[current_digit] + (weight * $signed({4'b0, brightness}));
                             weight_data_loaded <= 0;
                            
-                            pixel <= pixel + 1;
-                            if (pixel == 63) begin
-                                pixel <= 0;
+                            pixel_idx <= pixel_idx + 1;
+                            if (pixel_idx == 63) begin // pixel_idx wraps back to 0 by itself
                                 current_digit  <= current_digit + 1;
                                 if (current_digit == 9) begin
                                     classify_state <= BIAS;
@@ -183,7 +171,6 @@ module classifier(
                     end
 
                     BIAS: begin
-                        classify_state <= BIAS;
                         if (bias_data_loaded) begin
                             // ok because the smaller one will be extended and math will work
                             scores[current_digit] <= scores[current_digit] + bias;
@@ -202,14 +189,15 @@ module classifier(
 
                     SCORE: begin
 
-                        if (scores[score_idx] > scores[classification_result]) begin
-                            classification_result <= score_idx;
+                        // current_digit is back at 0 after BIAS, so it counts through the scores here
+                        if (scores[current_digit] > scores[classification_result]) begin
+                            classification_result <= current_digit;
                         end
 
-                        if (score_idx == 9) begin
+                        if (current_digit == 9) begin
                             current_state <= DONE;
                         end else begin
-                            score_idx <= score_idx + 1;
+                            current_digit <= current_digit + 1;
                         end
                     end
                 endcase

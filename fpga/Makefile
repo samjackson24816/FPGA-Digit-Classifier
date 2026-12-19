@@ -6,10 +6,6 @@ build:
 	nextpnr-ice40 --up5k --package sg48 --json $(filename).json --pcf $(pcf_file) --asc $(filename).asc
 	icepack $(filename).asc $(filename).bin
 
-sim:
-	iverilog -g2012 -o sim.out top_tb.sv
-	vvp sim.out
-
 prog:
 	dfu-util --device 1d50:6146 --alt 0 -D $(filename).bin -R
 
