@@ -1,5 +1,6 @@
 `include "rom.sv"
 `include "ws2812b.sv"
+`include "uart_rx.sv"
 `include "controller.sv"
 `include "classifier.sv"
 
@@ -10,6 +11,7 @@ module top(
     input logic     clk,
     input logic     SW,
     input logic     BOOT,
+    input logic     RX,
     output logic    _48b,
     output logic    _45a
 );
@@ -58,7 +60,80 @@ module top(
         end
     end
 
+    /*
+    Image format:
+    Pixel values range 0-15, so a full byte will always have empty space in its first four bits
+    This means we can use an 0xFF byte as a marker, because it will never be sent as a pixel value
 
+    We signal a new image by sending 0xFF byte.  Then we send the pixels, one at a time 
+        until all 64 pixels are sent over
+    */
+
+
+    logic [5:0] live_pixel_idx = 0;
+    logic [3:0] live_image [0:63];
+    logic [3:0] image [0:63];
+
+
+    logic [7:0] live_byte;
+
+    logic byte_valid;
+
+    typedef enum logic {
+        READING,
+        IDLE
+    } image_reader_state_t;
+
+    image_reader_state_t image_reader_state = IDLE;
+
+
+    uart_rx reciever (
+        .clk            (clk),
+        .rx             (RX),
+        .data           (live_byte),
+        .valid          (byte_valid) // goes high once when a new byte has been loaded
+    );
+
+    always_ff @(posedge clk) begin
+
+        // load the image whenever we are idling
+        if (image_reader_state == IDLE) begin
+            image <= live_image;
+        end
+
+        if (byte_valid) begin
+
+            case (image_reader_state) 
+
+                IDLE: begin
+                    // Waiting for high bit
+                    if (live_byte == 8'hFF) begin
+                        image_reader_state <= READING;
+                    end
+                end
+                
+                READING: begin
+                    live_image[live_pixel_idx] <= live_byte[3:0];
+
+                    if (live_pixel_idx == 6'd63) begin
+                        // got to the end of the image, load it
+                        image_reader_state <= IDLE;
+                        live_pixel_idx <= 0;
+                    end else begin
+                        live_pixel_idx <= live_pixel_idx + 1;
+                    end
+                end
+                
+            endcase
+            
+        end
+    end
+
+    assign image_brightness = image[pixel];
+
+
+
+    /*
     rom #(
         .INIT_FILE      ("mem/images.hex"),
         .DEPTH          (1280),
@@ -68,6 +143,7 @@ module top(
         .read_address   ((11'(image_idx) * 11'd64) + 11'(pixel)),
         .read_data      (image_brightness)
     );
+    */
 
 
     rom #(
@@ -101,6 +177,7 @@ module top(
     );
 
 
+    /*
     // Button press logic
 
     localparam [16:0] BUTTON_CHECK_CYCLES = 17'd120000; // 10 ms at 12 MHz, slower than button bouncing
@@ -146,6 +223,7 @@ module top(
             button_timer <= button_timer + 1;
         end
     end
+    */
 
     // LED brightness adjustment
     always_comb begin
