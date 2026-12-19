@@ -113,19 +113,6 @@ module classifier(
         .read_data      (weight) // implicit signed conversion, it will still work
     );
 
-    /*
-    // Pixels
-    rom #(
-        .INIT_FILE      ("mem/images.hex"),
-        .DEPTH          (1280),
-        .DATA_WIDTH     (4)
-    ) image_rom (
-        .clk            (clk),
-        .read_address   (11'(image_idx) * 11'd64 + 11'(pixel)),
-        .read_data      (brightness) 
-    );
-    */
-
 
     // Biases
     rom #(

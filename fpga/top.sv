@@ -157,19 +157,6 @@ module top(
 
 
 
-    /*
-    rom #(
-        .INIT_FILE      ("mem/images.hex"),
-        .DEPTH          (1280),
-        .DATA_WIDTH     (4)
-    ) image_reader (
-        .clk            (clk),
-        .read_address   ((11'(image_idx) * 11'd64) + 11'(pixel)),
-        .read_data      (image_brightness)
-    );
-    */
-
-
     rom #(
         .INIT_FILE      ("mem/glyphs.hex"),
         .DEPTH          (640),
